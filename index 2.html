@@ -1,0 +1,183 @@
+<!doctype html><html lang="tr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#03070d"><meta name="apple-mobile-web-app-title" content="BTC Panel"><title>BTC Komuta Merkezi</title>
+<style>
+:root{--c:#35d6ff;--a:#3ff0a0;--e:#ff4d5e}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;color:#cfefff;font-family:Consolas,Menlo,monospace;
+ background:#03070d radial-gradient(circle at 50% 0,#0b2235,#03070d 70%);min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;letter-spacing:3px;color:var(--c)}
+button{background:transparent;color:var(--c);border:1px solid var(--c);padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{background:#35d6ff22}
+.izgara{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin-top:12px}
+section{border:1px solid #35d6ff55;background:#07182799;padding:12px;box-shadow:0 0 18px #35d6ff22 inset;overflow-x:auto}
+h2{margin:0 0 8px;font-size:12px;letter-spacing:3px;color:var(--c)}
+canvas{width:100%;display:block}
+#fiyat{font-size:34px;text-align:center;text-shadow:0 0 14px var(--c)}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:5px;border-bottom:1px solid #35d6ff22}
+.a{color:var(--a)}.e{color:var(--e)}
+</style>
+<header><b>BTC KOMUTA MERKEZI // SANAL ISLEM</b><span><button id="ses">SES: KAPALI</button> <button id="test">GERIYE TEST</button></span></header>
+<div id="hata" class="e"></div>
+<div class="izgara">
+<section><h2>CEKIRDEK</h2><canvas id="cek" width="400" height="400"></canvas><div id="fiyat">...</div></section>
+<section><h2>PIYASA / 1 DK MUM</h2><canvas id="g" width="600" height="400"></canvas></section>
+<section><h2>AJANLAR</h2><table id="bot"></table></section>
+<section><h2>KASA</h2><div id="ozet"></div></section>
+<section><h2>ISLEM KAYDI</h2><table id="islem"></table></section>
+<section><h2>GERIYE TEST</h2><div id="sonuc">Dugmeye bas: gecmis mumlarda ayni kurallar denenir.</div></section>
+</div>
+<script>
+const DEMO=location.search.includes('demo'), URL_='https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m';
+const BAS=10000, KOM=.001, STOP=.005, HEDEF=.01, MAXATR=.005, KEY=DEMO?'btc_demo':'btc_durum';
+const yeni=()=>({bakiye:BAS,pozisyon:null,islemler:[],son_mum:0,toplam:0,kazanan:0});
+function yukle(){try{return JSON.parse(localStorage.getItem(KEY))||yeni()}catch(e){return yeni()}}
+function kaydet(d){try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
+let kasa=yukle(), demo=[];
+function demoMum(t,o){const c=o*(1+(Math.random()-.5)*.004);return{t,o,c,h:Math.max(o,c)*(1+Math.random()*5e-4),l:Math.min(o,c)*(1-Math.random()*5e-4),v:5+Math.random()*35}}
+function uydur(n){const m=[];let f=50000;for(let i=0;i<n;i++){m.push(demoMum(i*6e4,f));f=m[i].c}return m}
+async function getir(u){
+ const c=new AbortController(), z=setTimeout(()=>c.abort(),8000);
+ try{const r=await fetch(u,{cache:'no-store',signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}
+ finally{clearTimeout(z)}
+}
+const bin=k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]});
+const CB='https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60';
+async function cb(ek){ // Coinbase: [sn, dusuk, yuksek, acilis, kapanis, hacim], yeniden eskiye
+ return (await getir(CB+ek)).map(k=>({t:k[0]*1000,l:+k[1],h:+k[2],o:+k[3],c:+k[4],v:+k[5]})).reverse();
+}
+let kaynak=null;
+const KAYNAK={
+ 'Binance':async()=>(await getir(URL_+'&limit=200')).map(bin),
+ 'Binance 2':async()=>(await getir(URL_.replace('data-api.binance.vision','api.binance.com')+'&limit=200')).map(bin),
+ 'Coinbase':async()=>(await cb('')).slice(-200)
+};
+async function canli(){
+ const sira=kaynak?[kaynak,...Object.keys(KAYNAK).filter(x=>x!==kaynak)]:Object.keys(KAYNAK), hata=[];
+ for(const ad of sira){
+  try{const m=await KAYNAK[ad]();if(m.length<50)throw new Error('eksik veri');kaynak=ad;return m}
+  catch(e){hata.push(ad+': '+e.message)}
+ }
+ throw new Error(hata.join(' | '));
+}
+async function gecmisCanli(){
+ let m=[];
+ if(kaynak==='Coinbase'){
+  let son=Date.now();
+  for(let i=0;i<17;i++){const bas=son-300*60000;
+   m=(await cb('&start='+new Date(bas).toISOString()+'&end='+new Date(son).toISOString())).concat(m);
+   son=bas-60000;await new Promise(z=>setTimeout(z,150))}
+ }else{
+  const u=kaynak==='Binance 2'?URL_.replace('data-api.binance.vision','api.binance.com'):URL_;
+  let ek='';while(m.length<5000){const x=(await getir(u+'&limit=1000'+ek)).map(bin);if(!x.length)break;m=x.concat(m);ek='&endTime='+(x[0].t-1)}
+ }
+ return m;
+}
+async function mumlar(){
+ if(!DEMO)return canli();
+ if(!demo.length)demo=uydur(200);else{const s=demo[199];demo.push(demoMum(s.t+6e4,s.c));demo.shift()}
+ return demo;
+}
+function ema(a,n){const k=2/(n+1);return a.reduce((e,x)=>x*k+e*(1-k),a[0])}
+function botlar(m){
+ const c=m.map(x=>x.c), f=ema(c,9)/ema(c,21)-1;
+ let art=0,az=0;c.slice(-15).forEach((x,i,a)=>{if(i){const d=x-a[i-1];d>0?art+=d:az-=d}});
+ const rsi=art+az?100*art/(art+az):50, son=m[m.length-1];
+ const ort=m.slice(-21,-1).reduce((t,x)=>t+x.v,0)/20, o=ort?son.v/ort:0;
+ return[{ad:'Trend',oy:f>2e-4?1:f<-2e-4?-1:0,not:'EMA farki %'+(f*100).toFixed(3)},
+  {ad:'Momentum',oy:rsi>55&&rsi<75?1:rsi>25&&rsi<45?-1:0,not:'RSI14 = '+rsi.toFixed(0)},
+  {ad:'Hacim',oy:o>1.5?(son.c>son.o?1:-1):0,not:'ortalamanin '+o.toFixed(1)+' kati'}];
+}
+function risk(m){
+ const a=m.slice(-15);let t=0;
+ for(let i=1;i<15;i++){const p=a[i-1].c,b=a[i];t+=Math.max(b.h-b.l,Math.abs(b.h-p),Math.abs(b.l-p))}
+ const x=t/14/a[14].c;return{ok:x<=MAXATR,not:'ATR %'+(x*100).toFixed(3)};
+}
+const getiri=(p,f)=>(p.yon==='LONG'?1:-1)*(f/p.giris-1);
+function kapat(d,f,neden){
+ const p=d.pozisyon, kar=p.tutar*(getiri(p,f)-KOM*(1+f/p.giris));
+ d.bakiye+=kar;d.toplam++;if(kar>0)d.kazanan++;
+ d.islemler.unshift({zaman:new Date().toLocaleString('tr-TR'),yon:p.yon,giris:p.giris,cikis:f,kar,neden});
+ d.islemler.length=Math.min(d.islemler.length,15);d.pozisyon=null;
+}
+function adim(d,m){
+ const f=m[m.length-1].c, k=m.slice(0,-1), b=botlar(k), puan=b.reduce((t,x)=>t+x.oy,0), rk=risk(k);
+ const taze=k[k.length-1].t!==d.son_mum, p=d.pozisyon;
+ if(p){const g=getiri(p,f);
+  if(g<=-STOP)kapat(d,f,'zarar kes');else if(g>=HEDEF)kapat(d,f,'kar al');
+  else if(taze&&(p.yon==='LONG'?puan<0:puan>0))kapat(d,f,'sinyal dondu');
+ }else if(taze&&rk.ok&&Math.abs(puan)>=2&&d.bakiye>0)d.pozisyon={yon:puan>0?'LONG':'SHORT',giris:f,tutar:d.bakiye};
+ d.son_mum=k[k.length-1].t;const q=d.pozisyon;
+ return{...d,demo:DEMO,fiyat:f,mumlar:m.slice(-80),puan,botlar:b,risk:rk,acik_kar:q?q.tutar*getiri(q,f):0};
+}
+async function geriTest(){
+ let m=[];
+ if(DEMO)m=uydur(5000);else m=await gecmisCanli();
+ const d=yeni();for(let i=200;i<=m.length;i++)adim(d,m.slice(i-200,i));
+ if(d.pozisyon)kapat(d,m[m.length-1].c,'test sonu');
+ return{demo:DEMO,mum:m.length,getiri:(d.bakiye/BAS-1)*100,altut:(m[m.length-1].c/m[199].c-1)*100,islem:d.toplam,kazanan:d.kazanan};
+}
+const $=i=>document.getElementById(i), s=v=>v.toFixed(2), r=v=>v>0?'a':v<0?'e':'';
+const oy=v=>v>0?'LONG':v<0?'SHORT':'BEKLE';
+let D=null, ses=false, onceki;
+function soyle(t){if(!ses||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';speechSynthesis.speak(u)}
+$('ses').onclick=()=>{ses=!ses;$('ses').textContent='SES: '+(ses?'ACIK':'KAPALI');soyle('Sistem hazir')};
+
+function cekirdek(t){
+ const c=$('cek').getContext('2d'), p=D?D.puan:0, renk=p>=2?'#3ff0a0':p<=-2?'#ff4d5e':'#35d6ff';
+ c.clearRect(0,0,400,400);c.save();c.translate(200,200);
+ c.strokeStyle=renk;c.fillStyle=renk;c.shadowColor=renk;c.shadowBlur=18;
+ [[170,1,.0002,12],[140,3,-.0005,3],[108,6,.0009,2],[78,2,-.0014,7]].forEach(([R,w,h,n])=>{
+  c.lineWidth=w;
+  for(let i=0;i<n;i++){const b=t*h+i*2*Math.PI/n;c.beginPath();c.arc(0,0,R,b,b+2*Math.PI/n*.65);c.stroke()}
+ });
+ const n=45+Math.sin(t/350)*6, g=c.createRadialGradient(0,0,0,0,0,n);
+ g.addColorStop(0,'#fff');g.addColorStop(.35,renk);g.addColorStop(1,'transparent');
+ c.fillStyle=g;c.beginPath();c.arc(0,0,n,0,7);c.fill();
+ if(D)D.botlar.forEach((b,i)=>{
+  const q=t*.0003+i*2.094, x=Math.cos(q)*140, y=Math.sin(q)*140;
+  c.fillStyle=b.oy>0?'#3ff0a0':b.oy<0?'#ff4d5e':'#35d6ff';
+  c.beginPath();c.arc(x,y,9,0,7);c.fill();
+  c.font='13px monospace';c.textAlign='center';c.fillText(b.ad,x,y-16);
+ });
+ c.restore();
+ if(D){c.fillStyle=renk;c.font='bold 18px monospace';c.textAlign='center';c.fillText(oy(Math.abs(p)>=2?p:0),200,392)}
+ requestAnimationFrame(cekirdek);
+}
+requestAnimationFrame(cekirdek);
+
+function grafik(m,p){
+ const c=$('g').getContext('2d'), mx=Math.max(...m.map(x=>x.h)), mn=Math.min(...m.map(x=>x.l));
+ const Y=v=>385-(v-mn)/(mx-mn||1)*370, w=530/m.length;
+ c.clearRect(0,0,600,400);c.font='12px monospace';c.textAlign='left';
+ for(let i=0;i<5;i++){const v=mn+(mx-mn)*i/4;c.fillStyle='#35d6ff33';c.fillRect(0,Y(v),530,1);c.fillStyle='#7fbcd6';c.fillText(v.toFixed(0),536,Y(v)+4)}
+ m.forEach((k,i)=>{c.fillStyle=k.c>=k.o?'#3ff0a0':'#ff4d5e';const x=i*w;
+  c.fillRect(x+w/2-.5,Y(k.h),1,Y(k.l)-Y(k.h));
+  c.fillRect(x+1,Y(Math.max(k.o,k.c)),w-2,Math.max(1,Math.abs(Y(k.o)-Y(k.c))))});
+ if(p){c.fillStyle='#ffd34d';c.fillRect(0,Y(p.giris),530,2);c.fillText('GIRIS '+p.yon,6,Y(p.giris)-6)}
+}
+
+async function yenile(){
+ try{
+  const d=adim(kasa,await mumlar());kaydet(kasa);
+  $('hata').textContent='';
+  D=d;const p=d.pozisyon, yon=p?p.yon:'';
+  if(onceki!==undefined&&onceki!==yon)soyle(yon?yon+' pozisyon acildi':'Pozisyon kapandi');
+  onceki=yon;
+  $('fiyat').innerHTML=(d.demo?'DEMO ':'')+s(d.fiyat)+`<div style="font-size:12px">${d.demo?'uydurma veri':'kaynak: '+kaynak}</div>`;
+  grafik(d.mumlar,p);
+  $('ozet').innerHTML=`<p>Bakiye: <b>${s(d.bakiye)} USDT</b></p><p>Islem: ${d.toplam} | Kazanan: ${d.kazanan}</p>
+   <p>Pozisyon: ${p?`<b>${p.yon}</b> giris ${s(p.giris)}<br><span class="${r(d.acik_kar)}">${s(d.acik_kar)}</span> (komisyon haric)`:'yok'}</p>`;
+  $('bot').innerHTML=d.botlar.map(b=>`<tr><td>${b.ad}</td><td class="${r(b.oy)}">${oy(b.oy)}</td><td>${b.not}</td></tr>`).join('')+
+   `<tr><td>Risk</td><td class="${d.risk.ok?'a':'e'}">${d.risk.ok?'UYGUN':'DUR'}</td><td>${d.risk.not}</td></tr>`;
+  $('islem').innerHTML=d.islemler.map(i=>`<tr><td>${i.zaman}</td><td>${i.yon}</td><td class="${r(i.kar)}">${s(i.kar)}</td><td>${i.neden}</td></tr>`).join('');
+ }catch(e){$('hata').textContent='Veri alinamadi: '+e.message}
+}
+$('test').onclick=async()=>{
+ $('sonuc').textContent='Test calisiyor...';
+ try{await new Promise(z=>setTimeout(z,50));const t=await geriTest();
+  $('sonuc').innerHTML=`<p>${t.demo?'UYDURMA veri':'Gercek veri'}: ${t.mum} mum</p><p>Bot: <b class="${r(t.getiri)}">%${s(t.getiri)}</b></p>
+   <p>Sadece al-tut: %${s(t.altut)}</p><p>Islem: ${t.islem} | Kazanan: ${t.kazanan}</p>`;
+ }catch(e){$('sonuc').textContent=e.message}
+};
+(async function tur(){await yenile();setTimeout(tur,DEMO?1000:5000)})();
+</script></html>
