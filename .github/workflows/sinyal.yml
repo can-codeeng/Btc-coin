@@ -1,0 +1,40 @@
+name: Saatlik sinyal
+on:
+  schedule:
+    - cron: '4 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bot/**', '.github/workflows/sinyal.yml']
+permissions:
+  contents: write
+concurrency:
+  group: sinyal
+jobs:
+  sinyal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Kayit dalini hazirla
+        run: |
+          if git ls-remote --exit-code --heads origin veri >/dev/null; then
+            git fetch --depth=1 origin veri
+            git worktree add -B veri ../kayit FETCH_HEAD
+          else
+            git worktree add --detach ../kayit
+            git -C ../kayit checkout --orphan veri
+            git -C ../kayit rm -rfq .
+          fi
+      - run: node bot/bot.mjs ../kayit
+      - name: Kaydet
+        run: |
+          cd ../kayit
+          git config user.name "sinyal-botu"
+          git config user.email "actions@users.noreply.github.com"
+          git add durum.json kayit.csv
+          git commit -qm "sinyal kaydi"
+          git push origin veri

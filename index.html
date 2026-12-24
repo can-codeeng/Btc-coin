@@ -67,6 +67,7 @@ function olasilik(M,F){let s=M.b;for(const t of M.t){let k=0;while(t[k].length>1
 
 
 
+
 const STOP=.03,HEDEF=.06,SURE=72,KOM=.001,KEY='nexus1h_v2';
 const $=i=>document.getElementById(i),f2=v=>v.toFixed(2),yuz=v=>(v*100).toFixed(1),renk=v=>v>0?'a':v<0?'e':'';
 const zmn=t=>new Date(t*1000).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -74,6 +75,10 @@ const satir=k=>({t:k[0],o:k[1],h:k[2],l:k[3],c:k[4],v:k[5]});
 function birlestir(m,tf){const o=[];for(const x of m){const t=x.t-x.t%tf,y=o[o.length-1];if(y&&y.t===t){y.h=Math.max(y.h,x.h);y.l=Math.min(y.l,x.l);y.c=x.c;y.v+=x.v}else o.push({...x,t})}return o}
 
 // ---------- veri ----------
+const RAW='https://raw.githubusercontent.com/can-codeeng/Btc-coin/veri/durum.json';
+let SU=null,suAn=0;
+async function sunucu(){if(Date.now()-suAn<55000&&SU)return SU;try{const r=await fetch(RAW+'?t='+Math.floor(Date.now()/60000),{cache:'no-store'});if(r.ok){SU=await r.json();suAn=Date.now()}}catch(e){}return SU}
+const sUyg=()=>SU&&Date.now()/1000-SU.guncelleme<5400;
 async function getir(u){const a=new AbortController(),z=setTimeout(()=>a.abort(),8000);
  try{const r=await fetch(u,{cache:'no-store',signal:a.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(z)}}
 const BN='https://data-api.binance.vision/api/v3/klines?limit=1000&interval=';
@@ -84,6 +89,7 @@ const BNC=(c,i)=>BN+i+'&symbol='+c+'USDT',CBC=(c,g)=>CB+c+'-USD/candles?granular
 async function grafikVeri(c,tf){
  try{const m=bn(await getir(BNC(c,{60:'1m',600:'5m',1800:'30m',3600:'1h'}[tf])));return{m:tf===600?birlestir(m,600):m,kaynak:'Binance',canli:true}}catch(e){}
  try{const m=cb(await getir(CBC(c,{60:60,600:300,1800:900,3600:3600}[tf])));return{m:birlestir(m,tf),kaynak:'Coinbase',canli:true}}catch(e){}
+ await sunucu();if(tf===3600&&SU?.mumlar?.[c])return{m:SU.mumlar[c].map(satir),kaynak:'GitHub kaydi',canli:false,kayit:true};
  if(c!=='BTC')return{m:tf===3600?SNAPX[c].map(satir):[],kaynak:'kayitli veri',canli:false};
  return{m:tf===3600?SNAP.map(satir):birlestir(SNAP1.map(satir),tf),kaynak:'kayitli veri',canli:false};
 }
@@ -128,7 +134,7 @@ function ciz(){
  if(imlec!==null&&g[imlec]){c.fillStyle='#7d8ca3';c.fillRect(imlec*w+w/2,0,1,H-alt)}
  c.restore();
  const k=g[imlec!==null&&g[imlec]?imlec:g.length-1];
- $('okuma').innerHTML=`${zmn(k.t)} | A ${f2(k.o)} Y ${f2(k.h)} D ${f2(k.l)} <span class="${renk(k.c-k.o)}">K ${f2(k.c)}</span><br>Mavi: EMA20 | Sari: EMA50 | ${G.canli?G.kaynak:'<span class="y">ESKI kayitli veri</span>'}`;
+ $('okuma').innerHTML=`${zmn(k.t)} | A ${f2(k.o)} Y ${f2(k.h)} D ${f2(k.l)} <span class="${renk(k.c-k.o)}">K ${f2(k.c)}</span><br>Mavi: EMA20 | Sari: EMA50 | ${G.canli?G.kaynak:G.kayit?'saatlik GitHub kaydi':'<span class="y">ESKI kayitli veri</span>'}`;
 }
 const yer=e=>{const r=$('g').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
 const parmak=new Map();let onceX=0,aralik=0;
@@ -155,7 +161,7 @@ async function grafikYenile(){const no=++istek,v=await grafikVeri(coin,tf);if(no
  if(!son){$('fiyat').textContent='--';$('degisim').textContent='';$('durum').innerHTML='<span class="y">'+coin+' | veri yok</span>';ciz();return}$('fiyat').textContent=f2(son.c);
  const gun=v.m.find(x=>x.t>=son.t-86400),d=son.c/gun.o-1,saat=Math.min(24,Math.round((son.t-gun.t)/3600));
  $('degisim').innerHTML=`<span class="${renk(d)}">${d>0?'+':''}${yuz(d)}%</span> / ${saat} sa`;
- $('durum').innerHTML=v.canli?coin+' | canli: '+v.kaynak:`<span class="y">${coin} | eski veri ${zmn(son.t)}</span>`;ciz()}
+ $('durum').innerHTML=v.canli?coin+' | canli: '+v.kaynak:v.kayit?`${coin} | GitHub kaydi ${zmn(SU.guncelleme)}`:`<span class="y">${coin} | eski veri ${zmn(son.t)}</span>`;ciz()}
 $('coin').onclick=e=>{const b=e.target.closest('button');if(!b)return;coin=b.dataset.c;kayma=0;imlec=null;gecici=null;G={m:[]};
  try{cizgiler=JSON.parse(localStorage.getItem(cizgiAdi()))||[]}catch(x){cizgiler=[]}
  document.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===b));
@@ -165,25 +171,9 @@ $('tf').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  tf=+b.dataset.tf;kayma=0;imlec=null;G={m:[]};document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));grafikYenile()};
 
 // ---------- sanal kasa ----------
-const yeni=()=>({bakiye:10000,poz:null,islemler:[],toplam:0,kazanan:0,son:0,bas:0,tepe:10000,dd:0,brutKar:0,brutZarar:0});
-let kasa;try{kasa=JSON.parse(localStorage.getItem(KEY))}catch(e){}kasa={...yeni(),...kasa};
+const yeni=()=>({bakiye:10000,poz:null,islemler:[],toplam:0,kazanan:0,bas:0,tepe:10000,dd:0,brutKar:0,brutZarar:0});
+let kasa=yeni();
 const tahmin=(m,i)=>{const F=ozellik(m.slice(Math.max(0,i-2999),i+1));return{F,long:olasilik(MOD.long,F),short:olasilik(MOD.short,F)}};
-function ilerle(d,m){ // kapaliyken gecen mumlari da sirayla isler
- let i=d.son?m.findIndex(x=>x.t>d.son):m.length-1;if(i<0)return;
- if(d.poz&&d.son&&m[0].t>d.son+3600)d.poz=null; // veri boslugu: pozisyon iptal
- if(!d.bas)d.bas=m[i].t;
- for(;i<m.length;i++){const k=m[i],p=d.poz;
-  if(p){const y=p.yon==='LONG'?1:-1,zarar=p.giris*(1-y*STOP),kar=p.giris*(1+y*HEDEF);p.bar++;let cik=null,neden='';
-   if(y>0?k.l<=zarar:k.h>=zarar){cik=zarar;neden='zarar kes'}else if(y>0?k.h>=kar:k.l<=kar){cik=kar;neden='kar al'}else if(p.bar>=SURE){cik=k.c;neden='sure doldu'}
-   if(cik){const t=d.bakiye*(y*(cik/p.giris-1)-KOM*(1+cik/p.giris));d.bakiye+=t;d.toplam++;if(t>0){d.kazanan++;d.brutKar+=t}else d.brutZarar-=t;
-    d.tepe=Math.max(d.tepe,d.bakiye);d.dd=Math.max(d.dd,1-d.bakiye/d.tepe);
-    d.islemler.unshift({zaman:zmn(k.t+3600),yon:p.yon,kar:t,neden});d.islemler.length=Math.min(d.islemler.length,15);d.poz=null}
-  }else if(i===m.length-1&&Date.now()/1000-(k.t+3600)<600){const q=tahmin(m,i),a=q.long-MOD.long.esik,b=q.short-MOD.short.esik;
-   if(a>=0||b>=0)d.poz={yon:a>=b?'LONG':'SHORT',giris:k.c,bar:0}}
-  d.son=k.t;
- }
-}
-
 // ---------- cekirdek: parcacik bulutu + olasilik gostergeleri ----------
 let Q=null;
 const NOKTA=Array.from({length:520},(_,i)=>{const y=1-2*(i+.5)/520,a=i*2.39996,k=Math.sqrt(1-y*y),r=i%5?1:.55+(i%35)/90;return[Math.cos(a)*k*r,y*r,Math.sin(a)*k*r,i]});
@@ -213,14 +203,16 @@ let M1=null,ses=false,onceki;
 function soyle(t){if(!ses||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';speechSynthesis.speak(u)}
 $('ses').onclick=()=>{ses=!ses;$('ses').textContent='Sesli bildirim: '+(ses?'acik':'kapali');soyle('Sistem hazir')};
 async function analiz(){
- const saat=Math.floor(Date.now()/3600000);
- if(!M1||!M1.canli||M1.saat!==saat)M1={...await modelVeri(),saat};
- const m=M1.m,i=m.length-1,q=tahmin(m,i),son=m[i],F=q.F;
- if(M1.canli){ilerle(kasa,m);try{localStorage.setItem(KEY,JSON.stringify(kasa))}catch(e){}}
+ suAn=0;await sunucu();
+ let q,F,fiyat,mumSon,zaman,taze;
+ if(SU){q={long:SU.long,short:SU.short};F=SU.F;fiyat=SU.fiyat;mumSon=SU.sonMum+3600;zaman=SU.guncelleme;taze=!!sUyg();kasa={...yeni(),...SU.kasa}}
+ else{const saat=Math.floor(Date.now()/3600000);if(!M1||!M1.canli||M1.saat!==saat)M1={...await modelVeri(),saat};
+  const m=M1.m,i=m.length-1,x=tahmin(m,i);q=x;F=x.F;fiyat=m[i].c;mumSon=m[i].t+3600;zaman=mumSon;taze=M1.canli}
  const a=q.long-MOD.long.esik,b=q.short-MOD.short.esik,s=a>=0||b>=0?(a>=b?1:-1):0;Q={...q,sinyal:s};
- $('karar').innerHTML=(M1.canli?'':'<span class="y">ESKI veriyle hesaplandi, islem acilmaz. </span>')+`Son kapanan saat: ${zmn(son.t+3600)}. Beyaz cizgi esiktir. Long icin ${a<0?yuz(-a)+' puan eksik':'esik asildi'}, short icin ${b<0?yuz(-b)+' puan eksik':'esik asildi'}.`;
+ $('karar').innerHTML=(SU?(taze?`GitHub botu calisiyor. Son kontrol: ${zmn(zaman)}. `:`<span class="y">GitHub botu gecikti, son kontrol ${zmn(zaman)}. </span>`):'<span class="y">GitHub kaydina henuz ulasilamadi; sanal islem kaydi yok. </span>')+
+  `Beyaz cizgi esiktir. Long icin ${a<0?yuz(-a)+' puan eksik':'esik asildi'}, short icin ${b<0?yuz(-b)+' puan eksik':'esik asildi'}.`;
  const y=s||1,hucre=(ad,v,r='')=>`<div><small>${ad}</small><b class="${r}">${v}</b></div>`;
- $('plan').innerHTML=s?`<div class="izg">${hucre(s>0?'LONG giris':'SHORT giris',f2(son.c))}${hucre('Zarar kes',f2(son.c*(1-y*STOP)),'e')}${hucre('Hedef',f2(son.c*(1+y*HEDEF)),'a')}</div><div class="not ${Date.now()/1000-son.t-3600<600?'':'y'}">Sinyal yasi: ${Math.max(0,Math.round((Date.now()/1000-son.t-3600)/60))} dk${Date.now()/1000-son.t-3600<600?'':' (giris icin GEC)'}. En fazla 72 saat, kaldiracsiz, yalnizca sanal.</div>`:'<div class="not">Sinyal yok. Esik asilmadan islem acilmaz.</div>';
+ $('plan').innerHTML=s?`<div class="izg">${hucre(s>0?'LONG referans':'SHORT referans',f2(fiyat))}${hucre('Zarar kes',f2(fiyat*(1-y*STOP)),'e')}${hucre('Hedef',f2(fiyat*(1+y*HEDEF)),'a')}</div><div class="not ${taze?'':'y'}">Fiyat ${zmn(zaman)} anina ait${taze?'':' (ESKI)'}. En fazla 72 saat, kaldiracsiz, yalnizca sanal.</div>`:'<div class="not">Sinyal yok. Esik asilmadan islem acilmaz.</div>';
  const e200=F[6],rsi=F[8]*100,atr=F[10],hac=F[11];
  $('rapor').innerHTML=[['Trend ajani',e200>0?'EMA200 ustunde':'EMA200 altinda',(e200>0?'+':'')+yuz(e200)+'%'],
   ['Momentum ajani',rsi>70?'asiri alim':rsi<30?'asiri satim':rsi>50?'alicilar onde':'saticilar onde','RSI '+rsi.toFixed(0)],
@@ -230,7 +222,7 @@ async function analiz(){
  const k=kasa,p=k.poz;
  $('ozet').innerHTML=`<div class="izg"><div><small>Bakiye (sanal)</small><b>${f2(k.bakiye)}</b></div><div><small>Islem / kazanan</small><b>${k.toplam} / ${k.kazanan}</b></div><div><small>Pozisyon</small><b>${p?p.yon:'yok'}</b></div></div>`;
  $('islem').innerHTML=k.islemler.map(x=>`<tr><td>${x.zaman} ${x.yon}<br><span class="not">${x.neden}</span></td><td class="${renk(x.kar)}">${f2(x.kar)}</td></tr>`).join('');
- const gun=k.bas?(son.t-k.bas)/86400:0,pf=k.brutZarar?k.brutKar/k.brutZarar:0;
+ const gun=k.bas?(zaman-k.bas)/86400:0,pf=k.brutZarar?k.brutKar/k.brutZarar:0;
  const sart=[['Sure (en az 90 gun)',Math.floor(gun)+' gun',gun/90],['Islem (en az 100)',k.toplam,k.toplam/100],
   ['Kar/zarar orani (en az 1.3)',pf?pf.toFixed(2):'--',pf/1.3],['En buyuk dusus (en fazla %10)',k.toplam?'%'+yuz(k.dd):'--',k.toplam&&k.dd<=.1?1:0]];
  const tamam=sart.every(x=>x[2]>=1)&&k.bakiye>10000;
