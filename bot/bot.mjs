@@ -74,7 +74,10 @@ const sinyal = a >= 0 || b >= 0 ? (a >= b ? 'LONG' : 'SHORT') : 'BEKLE';
 
 const yol = CIKTI + '/durum.json';
 const eski = existsSync(yol) ? JSON.parse(readFileSync(yol)) : null;
-const kasa = eski?.kasa ?? {bakiye: 10000, poz: null, islemler: [], toplam: 0, kazanan: 0, bas: simdi, tepe: 10000, dd: 0, brutKar: 0, brutZarar: 0, sonMum: 0};
+const BASLANGIC = 1000;
+const yeniKasa = () => ({bakiye: BASLANGIC, baslangic: BASLANGIC, poz: null, islemler: [], toplam: 0, kazanan: 0, bas: simdi, tepe: BASLANGIC, dd: 0, brutKar: 0, brutZarar: 0, sonMum: 0});
+// Eski 10000'lik hesaptan 1000'e gecis: acik pozisyon korunur.
+const kasa = eski?.kasa?.baslangic === BASLANGIC ? eski.kasa : {...yeniKasa(), poz: eski?.kasa?.poz ?? null, sonMum: eski?.kasa?.sonMum ?? 0};
 
 function kapat(fiyatC, neden, zaman) {
   const p = kasa.poz, y = p.yon === 'LONG' ? 1 : -1;
@@ -103,12 +106,82 @@ if (kapali.length) kasa.sonMum = kapali.at(-1).t;
 const sonMumT = kapali.at(-1).t;
 if (!kasa.poz && !acik && sinyal !== 'BEKLE' && simdi - (sonMumT + SAAT) < 45 * 60) kasa.poz = {yon: sinyal, giris: fiyat, zaman: simdi};
 
+// ---------- ANLIK demo: 1 dakikalik kurallar (btc_bot.py ile ayni) ----------
+async function dakika(adet) {
+  let m = [], son = '';
+  try {
+    while (m.length < adet) {
+      const d = (await getir(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=60&limit=1000${son}`)).data.ohlc;
+      if (!d.length) break;
+      m = sirala(d.map(k => ({t: +k.timestamp, o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume})).concat(m));
+      const s = `&end=${m[0].t - 60}`;
+      if (s === son) break;
+      son = s;
+    }
+  } catch (e) { console.log('dakika Bitstamp', e.message); }
+  if (m.length >= 250 && Date.now() / 1000 - m.at(-1).t < 600) return m;
+  const d = await getir('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60');
+  return sirala(d.map(k => ({t: k[0], l: k[1], h: k[2], o: k[3], c: k[4], v: k[5]})));
+}
+function oylar(m) {
+  const c = m.map(x => x.c);
+  const ema = n => c.reduce((e, x) => x * 2 / (n + 1) + e * (1 - 2 / (n + 1)), c[0]);
+  const f = ema(9) / ema(21) - 1, son = m.at(-1);
+  let art = 0, az = 0;
+  c.slice(-15).forEach((x, i, a) => { if (i) { const d = x - a[i - 1]; if (d > 0) art += d; else az -= d; } });
+  const rsi = art + az ? 100 * art / (art + az) : 50;
+  const ort = m.slice(-21, -1).reduce((s, x) => s + x.v, 0) / 20, oran = ort ? son.v / ort : 0;
+  const puan = (f > 2e-4 ? 1 : f < -2e-4 ? -1 : 0) + (rsi > 55 && rsi < 75 ? 1 : rsi > 25 && rsi < 45 ? -1 : 0) + (oran > 1.5 ? (son.c > son.o ? 1 : -1) : 0);
+  const a = m.slice(-15);
+  let tr = 0;
+  for (let i = 1; i < a.length; i++) tr += Math.max(a[i].h - a[i].l, Math.abs(a[i].h - a[i - 1].c), Math.abs(a[i].l - a[i - 1].c));
+  return {puan, uygun: tr / 14 / son.c <= .005};
+}
+function hizliIsle(h, m) {
+  const kapali = m.filter(x => x.t + 60 <= Math.floor(Date.now() / 1000));
+  if (!h.sonT) { h.sonT = kapali.at(-1).t; return; }           // ilk calisma: bundan sonrasi islenir
+  if (kapali[0].t > h.sonT + 120) { h.poz = null; h.bekleyen = null; h.sonT = kapali[0].t; } // veri boslugu
+  const kapat = (f, neden, z) => {
+    const p = h.poz, y = p.yon === 'LONG' ? 1 : -1;
+    const kar = h.bakiye * (y * (f / p.giris - 1) - KOM * (1 + f / p.giris));
+    h.bakiye += kar; h.toplam++; if (kar > 0) h.kazanan++;
+    h.tepe = Math.max(h.tepe, h.bakiye); h.dd = Math.max(h.dd, 1 - h.bakiye / h.tepe);
+    h.islemler.unshift({zaman: z, yon: p.yon, giris: p.giris, cikis: f, kar, neden});
+    h.islemler.length = Math.min(h.islemler.length, 50);
+    appendFileSync(CIKTI + '/hizli.csv', [new Date(z * 1000).toISOString(), p.yon, p.giris, f, kar.toFixed(2), h.bakiye.toFixed(2), neden].join(',') + '\n');
+    h.poz = null;
+  };
+  kapali.forEach((k, i) => {
+    if (k.t <= h.sonT || i < 199) return;
+    // onceki mumun karari bu mumun acilisinda uygulanir
+    if (h.bekleyen === 'KAPAT' && h.poz) kapat(k.o, 'sinyal dondu', k.t);
+    else if (h.bekleyen && h.bekleyen !== 'KAPAT' && !h.poz && h.bakiye > 1) h.poz = {yon: h.bekleyen, giris: k.o, zaman: k.t};
+    h.bekleyen = null;
+    if (h.poz) {
+      const y = h.poz.yon === 'LONG' ? 1 : -1, z = h.poz.giris * (1 - y * .005), hd = h.poz.giris * (1 + y * .01);
+      if (y > 0 ? k.l <= z : k.h >= z) kapat(z, 'zarar kes', k.t);
+      else if (y > 0 ? k.h >= hd : k.l <= hd) kapat(hd, 'kar al', k.t);
+    }
+    const q = oylar(kapali.slice(i - 198, i + 1));
+    if (h.poz) { if (h.poz.yon === 'LONG' ? q.puan < 0 : q.puan > 0) h.bekleyen = 'KAPAT'; }
+    else if (q.uygun && Math.abs(q.puan) >= 2) h.bekleyen = q.puan > 0 ? 'LONG' : 'SHORT';
+    h.sonT = k.t;
+  });
+}
+const hizli = eski?.hizli ?? {bakiye: BASLANGIC, poz: null, bekleyen: null, islemler: [], toplam: 0, kazanan: 0, tepe: BASLANGIC, dd: 0, bas: simdi, sonT: 0};
+let dk = eski?.dakika ?? [];
+try {
+  const d = await dakika(1500);
+  hizliIsle(hizli, d);
+  dk = d.slice(-1500).map(k => [k.t, k.o, k.h, k.l, k.c, Math.round(k.v * 100) / 100]);
+} catch (e) { console.log('anlik demo atlandi:', e.message); }
+
 const kisa = x => x.slice(-500).map(k => [k.t, k.o, k.h, k.l, k.c, Math.round(k.v * 100) / 100]);
 const mumlar = {BTC: kisa(m)};
 for (const c of ['ETH', 'SOL']) {
   try { mumlar[c] = kisa((await veri(c, 500)).m); } catch (e) { console.log(e.message); }
 }
-writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, mumlar}));
+writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, hizli, dakika: dk, mumlar}));
 const csv = CIKTI + '/kayit.csv';
 if (!existsSync(csv)) writeFileSync(csv, 'zaman_utc,kaynak,fiyat,p_long,p_short,sinyal,pozisyon,bakiye\n');
 appendFileSync(csv, [new Date(simdi * 1000).toISOString(), kaynak, fiyat, q.long.toFixed(4), q.short.toFixed(4), sinyal, kasa.poz?.yon ?? '', kasa.bakiye.toFixed(2)].join(',') + '\n');

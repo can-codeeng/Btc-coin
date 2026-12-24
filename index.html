@@ -37,7 +37,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 2px;bord
 
 <section><h2>ISLEM PLANI</h2><div id="plan"></div></section>
 <section><h2>ANALIST RAPORU</h2><table id="rapor"></table><div class="not">Bu satirlar piyasayi anlatir; karari yalnizca olasilik modeli verir.</div></section>
-<section><h2>SANAL KASA</h2><div id="ozet"></div><table id="islem"></table></section>
+<section><h2>ANLIK DEMO (1 DAKIKALIK)</h2><div id="hizli"></div><table id="hizliT"></table><div class="not y">Bu kurallar 2 yillik testte komisyonla bakiyenin neredeyse tamamini kaybetti. Yalnizca izlemek icin.</div></section>
+<section><h2>SANAL KASA (SAATLIK MODEL)</h2><div id="ozet"></div><table id="islem"></table></section>
 <section><h2>CANLIYA HAZIRLIK</h2><div id="hazir"></div></section>
 <section><h2>GECMIS TEST 2025-2026</h2><table>
 <tr><td>Long</td><td>78 islem, %65 kazanma<br>+%65, dusus %12</td></tr>
@@ -68,6 +69,7 @@ function olasilik(M,F){let s=M.b;for(const t of M.t){let k=0;while(t[k].length>1
 
 
 
+
 const STOP=.03,HEDEF=.06,SURE=72,KOM=.001,KEY='nexus1h_v2';
 const $=i=>document.getElementById(i),f2=v=>v.toFixed(2),yuz=v=>(v*100).toFixed(1),renk=v=>v>0?'a':v<0?'e':'';
 const zmn=t=>new Date(t*1000).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -90,6 +92,7 @@ async function grafikVeri(c,tf){
  try{const m=bn(await getir(BNC(c,{60:'1m',600:'5m',1800:'30m',3600:'1h'}[tf])));return{m:tf===600?birlestir(m,600):m,kaynak:'Binance',canli:true}}catch(e){}
  try{const m=cb(await getir(CBC(c,{60:60,600:300,1800:900,3600:3600}[tf])));return{m:birlestir(m,tf),kaynak:'Coinbase',canli:true}}catch(e){}
  await sunucu();if(tf===3600&&SU?.mumlar?.[c])return{m:SU.mumlar[c].map(satir),kaynak:'GitHub kaydi',canli:false,kayit:true};
+ if(c==='BTC'&&tf<3600&&SU?.dakika?.length)return{m:birlestir(SU.dakika.map(satir),tf),kaynak:'GitHub kaydi',canli:false,kayit:true};
  if(c!=='BTC')return{m:tf===3600?SNAPX[c].map(satir):[],kaynak:'kayitli veri',canli:false};
  return{m:tf===3600?SNAP.map(satir):birlestir(SNAP1.map(satir),tf),kaynak:'kayitli veri',canli:false};
 }
@@ -171,7 +174,7 @@ $('tf').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  tf=+b.dataset.tf;kayma=0;imlec=null;G={m:[]};document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('on',x===b));grafikYenile()};
 
 // ---------- sanal kasa ----------
-const yeni=()=>({bakiye:10000,poz:null,islemler:[],toplam:0,kazanan:0,bas:0,tepe:10000,dd:0,brutKar:0,brutZarar:0});
+const yeni=()=>({bakiye:1000,poz:null,islemler:[],toplam:0,kazanan:0,bas:0,tepe:1000,dd:0,brutKar:0,brutZarar:0});
 let kasa=yeni();
 const tahmin=(m,i)=>{const F=ozellik(m.slice(Math.max(0,i-2999),i+1));return{F,long:olasilik(MOD.long,F),short:olasilik(MOD.short,F)}};
 // ---------- cekirdek: parcacik bulutu + olasilik gostergeleri ----------
@@ -219,13 +222,16 @@ async function analiz(){
   ['Oynaklik ajani',atr>1.3?'yuksek':atr<.7?'sakin':'normal',atr.toFixed(2)+'x'],
   ['Hacim ajani',hac>1.5?'guclu':hac<.6?'zayif':'normal',hac.toFixed(2)+'x'],
   ['Getiri ajani','son 24 saat / 7 gun',yuz(F[2])+'% / '+yuz(F[4])+'%']].map(x=>`<tr><td><b>${x[0]}</b><br><span class="not">${x[1]}</span></td><td>${x[2]}</td></tr>`).join('');
+ const h=SU?.hizli;
+ $('hizli').innerHTML=h?`<div class="izg"><div><small>Bakiye (sanal $)</small><b class="${renk(h.bakiye-1000)}">${f2(h.bakiye)}</b></div><div><small>Islem / kazanan</small><b>${h.toplam} / ${h.kazanan}</b></div><div><small>Pozisyon</small><b>${h.poz?h.poz.yon:'yok'}</b></div></div>`:'<div class="not">Henuz kayit yok.</div>';
+ $('hizliT').innerHTML=h?h.islemler.slice(0,10).map(x=>`<tr><td>${zmn(x.zaman)} ${x.yon}<br><span class="not">${x.neden}</span></td><td class="${renk(x.kar)}">${f2(x.kar)}</td></tr>`).join(''):'';
  const k=kasa,p=k.poz;
  $('ozet').innerHTML=`<div class="izg"><div><small>Bakiye (sanal)</small><b>${f2(k.bakiye)}</b></div><div><small>Islem / kazanan</small><b>${k.toplam} / ${k.kazanan}</b></div><div><small>Pozisyon</small><b>${p?p.yon:'yok'}</b></div></div>`;
  $('islem').innerHTML=k.islemler.map(x=>`<tr><td>${x.zaman} ${x.yon}<br><span class="not">${x.neden}</span></td><td class="${renk(x.kar)}">${f2(x.kar)}</td></tr>`).join('');
  const gun=k.bas?(zaman-k.bas)/86400:0,pf=k.brutZarar?k.brutKar/k.brutZarar:0;
  const sart=[['Sure (en az 90 gun)',Math.floor(gun)+' gun',gun/90],['Islem (en az 100)',k.toplam,k.toplam/100],
   ['Kar/zarar orani (en az 1.3)',pf?pf.toFixed(2):'--',pf/1.3],['En buyuk dusus (en fazla %10)',k.toplam?'%'+yuz(k.dd):'--',k.toplam&&k.dd<=.1?1:0]];
- const tamam=sart.every(x=>x[2]>=1)&&k.bakiye>10000;
+ const tamam=sart.every(x=>x[2]>=1)&&k.bakiye>1000;
  $('hazir').innerHTML=`<p class="${tamam?'a':'y'}" style="margin:0 0 10px"><b>${tamam?'Sartlar saglandi (kar garantisi degildir)':'Gercek para icin HAZIR DEGIL'}</b></p>`+
   sart.map(x=>`<div>${x[0]}: <b>${x[1]}</b></div><div class="bar"><i style="width:${Math.min(100,x[2]*100)}%"></i></div>`).join('');
  const yon=p?p.yon:'';if(onceki!==undefined&&onceki!==yon)soyle(yon?yon+' pozisyon acildi':'Pozisyon kapandi');onceki=yon;
