@@ -107,20 +107,20 @@ const sonMumT = kapali.at(-1).t;
 if (!kasa.poz && !acik && sinyal !== 'BEKLE' && simdi - (sonMumT + SAAT) < 45 * 60) kasa.poz = {yon: sinyal, giris: fiyat, zaman: simdi};
 
 // ---------- ANLIK demo: 1 dakikalik kurallar (btc_bot.py ile ayni) ----------
-async function dakika(adet) {
+async function dakika(c, adet) {
   let m = [], son = '';
   try {
     while (m.length < adet) {
-      const d = (await getir(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=60&limit=1000${son}`)).data.ohlc;
+      const d = (await getir(`https://www.bitstamp.net/api/v2/ohlc/${c.toLowerCase()}usd/?step=60&limit=1000${son}`)).data.ohlc;
       if (!d.length) break;
       m = sirala(d.map(k => ({t: +k.timestamp, o: +k.open, h: +k.high, l: +k.low, c: +k.close, v: +k.volume})).concat(m));
       const s = `&end=${m[0].t - 60}`;
       if (s === son) break;
       son = s;
     }
-  } catch (e) { console.log('dakika Bitstamp', e.message); }
+  } catch (e) { console.log(c, 'dakika Bitstamp', e.message); }
   if (m.length >= 250 && Date.now() / 1000 - m.at(-1).t < 600) return m;
-  const d = await getir('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60');
+  const d = await getir('https://api.exchange.coinbase.com/products/' + c + '-USD/candles?granularity=60');
   return sirala(d.map(k => ({t: k[0], l: k[1], h: k[2], o: k[3], c: k[4], v: k[5]})));
 }
 function oylar(m) {
@@ -137,7 +137,7 @@ function oylar(m) {
   for (let i = 1; i < a.length; i++) tr += Math.max(a[i].h - a[i].l, Math.abs(a[i].h - a[i - 1].c), Math.abs(a[i].l - a[i - 1].c));
   return {puan, uygun: tr / 14 / son.c <= .005};
 }
-function hizliIsle(h, m) {
+function hizliIsle(h, m, coin) {
   const kapali = m.filter(x => x.t + 60 <= Math.floor(Date.now() / 1000));
   if (!h.sonT) { h.sonT = kapali.at(-1).t; return; }           // ilk calisma: bundan sonrasi islenir
   if (kapali[0].t > h.sonT + 120) { h.poz = null; h.bekleyen = null; h.sonT = kapali[0].t; } // veri boslugu
@@ -146,9 +146,9 @@ function hizliIsle(h, m) {
     const kar = h.bakiye * (y * (f / p.giris - 1) - KOM * (1 + f / p.giris));
     h.bakiye += kar; h.toplam++; if (kar > 0) h.kazanan++;
     h.tepe = Math.max(h.tepe, h.bakiye); h.dd = Math.max(h.dd, 1 - h.bakiye / h.tepe);
-    h.islemler.unshift({zaman: z, yon: p.yon, giris: p.giris, cikis: f, kar, neden});
+    h.islemler.unshift({zaman: z, acilis: p.zaman, yon: p.yon, giris: p.giris, cikis: f, kar, neden});
     h.islemler.length = Math.min(h.islemler.length, 50);
-    appendFileSync(CIKTI + '/hizli.csv', [new Date(z * 1000).toISOString(), p.yon, p.giris, f, kar.toFixed(2), h.bakiye.toFixed(2), neden].join(',') + '\n');
+    appendFileSync(CIKTI + '/hizli.csv', [new Date(z * 1000).toISOString(), p.yon, p.giris, f, kar.toFixed(2), h.bakiye.toFixed(2), neden, coin].join(',') + '\n');
     h.poz = null;
   };
   kapali.forEach((k, i) => {
@@ -168,20 +168,30 @@ function hizliIsle(h, m) {
     h.sonT = k.t;
   });
 }
-const hizli = eski?.hizli ?? {bakiye: BASLANGIC, poz: null, bekleyen: null, islemler: [], toplam: 0, kazanan: 0, tepe: BASLANGIC, dd: 0, bas: simdi, sonT: 0};
-let dk = eski?.dakika ?? [];
-try {
-  const d = await dakika(1500);
-  hizliIsle(hizli, d);
-  dk = d.slice(-1500).map(k => [k.t, k.o, k.h, k.l, k.c, Math.round(k.v * 100) / 100]);
-} catch (e) { console.log('anlik demo atlandi:', e.message); }
+// Ana para uc coine esit bolunur.
+const COINLER = ['BTC', 'ETH', 'SOL'], PAY = BASLANGIC / COINLER.length;
+const yeniHesap = () => ({bakiye: PAY, poz: null, bekleyen: null, islemler: [], toplam: 0, kazanan: 0, tepe: PAY, dd: 0, bas: simdi, sonT: 0});
+const anlik = eski?.anlik ?? {};
+// Onceki tek BTC hesabindan gecis (kapanmis islem yokken).
+if (!anlik.BTC && eski?.hizli && !eski.hizli.toplam) anlik.BTC = {...eski.hizli, bakiye: PAY, tepe: PAY};
+const dks = eski?.dks ?? {BTC: eski?.dakika ?? []};
+for (const c of COINLER) {
+  anlik[c] ??= yeniHesap();
+  try {
+    const d = await dakika(c, c === 'BTC' ? 1500 : 1000);
+    hizliIsle(anlik[c], d, c);
+    anlik[c].fiyat = d.at(-1).c;
+    anlik[c].zaman = d.at(-1).t;
+    dks[c] = d.slice(c === 'BTC' ? -1500 : -1000).map(k => [k.t, k.o, k.h, k.l, k.c, Math.round(k.v * 100) / 100]);
+  } catch (e) { console.log(c, 'anlik demo atlandi:', e.message); }
+}
 
 const kisa = x => x.slice(-500).map(k => [k.t, k.o, k.h, k.l, k.c, Math.round(k.v * 100) / 100]);
 const mumlar = {BTC: kisa(m)};
 for (const c of ['ETH', 'SOL']) {
   try { mumlar[c] = kisa((await veri(c, 500)).m); } catch (e) { console.log(e.message); }
 }
-writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, hizli, dakika: dk, mumlar, raporTamam: eski?.raporTamam}));
+writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, anlik, dks, mumlar, raporTamam: eski?.raporTamam}));
 const csv = CIKTI + '/kayit.csv';
 if (!existsSync(csv)) writeFileSync(csv, 'zaman_utc,kaynak,fiyat,p_long,p_short,sinyal,pozisyon,bakiye\n');
 appendFileSync(csv, [new Date(simdi * 1000).toISOString(), kaynak, fiyat, q.long.toFixed(4), q.short.toFixed(4), sinyal, kasa.poz?.yon ?? '', kasa.bakiye.toFixed(2)].join(',') + '\n');

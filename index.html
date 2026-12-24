@@ -25,6 +25,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 2px;bord
 <header><div><b>NEXUS</b><small id="durum">baglaniyor...</small></div><div><div id="fiyat">--</div><div id="degisim"></div></div></header>
 
 <div class="sira" id="coin" style="margin:10px 0 0"><button data-c="BTC" class="on">BTC</button><button data-c="ETH">ETH</button><button data-c="SOL">SOL</button></div>
+<section><h2>CANLI DEMO: BTC / ETH / SOL (SANAL)</h2><div id="hizli"></div><table id="hizliC"></table><h2 style="margin-top:14px">ALIS / SATIS</h2><table id="hizliT"></table><div class="not" id="hizliZ"></div><div class="not y">Bu kurallar 2 yillik BTC testinde komisyonla bakiyenin neredeyse tamamini kaybetti. Yalnizca izlemek icin.</div></section>
 <section>
 <div class="sira" id="tf"><button data-tf="60">1 dk</button><button data-tf="600">10 dk</button><button data-tf="1800">30 dk</button><button data-tf="3600" class="on">1 saat</button><button id="eksi">−</button><button id="arti">+</button></div>
 <div class="sira" id="arac"><button data-m="kay" class="on">Kaydir</button><button data-m="trend">Trend cizgisi</button><button data-m="yatay">Yatay cizgi</button><button id="geri">Geri al</button><button id="sil">Temizle</button></div>
@@ -37,7 +38,6 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 2px;bord
 
 <section><h2>ISLEM PLANI</h2><div id="plan"></div></section>
 <section><h2>ANALIST RAPORU</h2><table id="rapor"></table><div class="not">Bu satirlar piyasayi anlatir; karari yalnizca olasilik modeli verir.</div></section>
-<section><h2>ANLIK DEMO (1 DAKIKALIK)</h2><div id="hizli"></div><table id="hizliT"></table><div class="not y">Bu kurallar 2 yillik testte komisyonla bakiyenin neredeyse tamamini kaybetti. Yalnizca izlemek icin.</div></section>
 <section><h2>SANAL KASA (SAATLIK MODEL)</h2><div id="ozet"></div><table id="islem"></table></section>
 <section><h2>CANLIYA HAZIRLIK</h2><div id="hazir"></div></section>
 <section><h2>GECMIS TEST 2025-2026</h2><table>
@@ -70,6 +70,7 @@ function olasilik(M,F){let s=M.b;for(const t of M.t){let k=0;while(t[k].length>1
 
 
 
+
 const STOP=.03,HEDEF=.06,SURE=72,KOM=.001,KEY='nexus1h_v2';
 const $=i=>document.getElementById(i),f2=v=>v.toFixed(2),yuz=v=>(v*100).toFixed(1),renk=v=>v>0?'a':v<0?'e':'';
 const zmn=t=>new Date(t*1000).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -92,7 +93,7 @@ async function grafikVeri(c,tf){
  try{const m=bn(await getir(BNC(c,{60:'1m',600:'5m',1800:'30m',3600:'1h'}[tf])));return{m:tf===600?birlestir(m,600):m,kaynak:'Binance',canli:true}}catch(e){}
  try{const m=cb(await getir(CBC(c,{60:60,600:300,1800:900,3600:3600}[tf])));return{m:birlestir(m,tf),kaynak:'Coinbase',canli:true}}catch(e){}
  await sunucu();if(tf===3600&&SU?.mumlar?.[c])return{m:SU.mumlar[c].map(satir),kaynak:'GitHub kaydi',canli:false,kayit:true};
- if(c==='BTC'&&tf<3600&&SU?.dakika?.length)return{m:birlestir(SU.dakika.map(satir),tf),kaynak:'GitHub kaydi',canli:false,kayit:true};
+ if(tf<3600&&SU?.dks?.[c]?.length)return{m:birlestir(SU.dks[c].map(satir),tf),kaynak:'GitHub kaydi',canli:false,kayit:true};
  if(c!=='BTC')return{m:tf===3600?SNAPX[c].map(satir):[],kaynak:'kayitli veri',canli:false};
  return{m:tf===3600?SNAP.map(satir):birlestir(SNAP1.map(satir),tf),kaynak:'kayitli veri',canli:false};
 }
@@ -201,6 +202,25 @@ function cekirdek(z){
  requestAnimationFrame(cekirdek);
 }
 
+// ---------- canli demo ----------
+function canliDemo(){
+ const A=SU?.anlik,kutu=(ad,v,r='')=>`<div><small>${ad}</small><b class="${r}">${v}</b></div>`,para=v=>v.toLocaleString('tr-TR',{maximumFractionDigits:2});
+ if(!A){$('hizli').innerHTML='<div class="not">Kayit bekleniyor.</div>';return}
+ let toplam=0,sayi=0,satirlar='',islemler=[];
+ for(const [c,h] of Object.entries(A)){
+  const p=h.poz,y=p?.yon==='LONG'?1:-1,acik=p&&h.fiyat?h.bakiye*(y*(h.fiyat/p.giris-1)-KOM*(1+h.fiyat/p.giris)):0;
+  toplam+=h.bakiye+acik;sayi+=h.toplam;
+  satirlar+=`<tr><td><b>${c}</b> ${h.fiyat?para(h.fiyat):''}<br><span class="not">${p?`${p.yon} | ${y>0?'alis':'satis'} ${para(p.giris)}`:'pozisyon yok'} | ${h.toplam} islem</span></td><td>${f2(h.bakiye+acik)} $<br><span class="${renk(acik)}">${p?'acik '+(acik>0?'+':'')+f2(acik):''}</span></td></tr>`;
+  if(p)islemler.push({c,zaman:p.zaman,yon:p.yon,giris:p.giris});
+  islemler.push(...h.islemler.map(x=>({c,...x})));
+ }
+ $('hizli').innerHTML=`<div class="izg">${kutu('Ana para','1000.00 $')}${kutu('Toplam deger',f2(toplam)+' $',renk(toplam-1000))}${kutu('Kar / zarar',(toplam>1000?'+':'')+f2(toplam-1000)+' $',renk(toplam-1000))}</div>`;
+ $('hizliC').innerHTML=satirlar;
+ $('hizliT').innerHTML=islemler.sort((a,b)=>b.zaman-a.zaman).slice(0,20).map(x=>{const al=x.yon==='LONG',kapali=x.cikis!==undefined;
+  return `<tr><td>${zmn(x.zaman)} <b>${x.c}</b> ${x.yon}<br><span class="not">${al?'AL':'SAT'} ${para(x.giris)}${kapali?` &rarr; ${al?'SAT':'AL'} ${para(x.cikis)} | ${x.neden}`:''}</span></td><td class="${kapali?renk(x.kar):'y'}">${kapali?(x.kar>0?'+':'')+f2(x.kar)+' $':'ACIK'}</td></tr>`}).join('');
+ $('hizliZ').textContent=`Kapanan islem: ${sayi}. Son kayit: ${zmn(SU.guncelleme)}. Kayit 5 dakikada bir veya daha gec yenilenir.`;
+}
+
 // ---------- analiz ----------
 let M1=null,ses=false,onceki;
 function soyle(t){if(!ses||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';speechSynthesis.speak(u)}
@@ -222,9 +242,7 @@ async function analiz(){
   ['Oynaklik ajani',atr>1.3?'yuksek':atr<.7?'sakin':'normal',atr.toFixed(2)+'x'],
   ['Hacim ajani',hac>1.5?'guclu':hac<.6?'zayif':'normal',hac.toFixed(2)+'x'],
   ['Getiri ajani','son 24 saat / 7 gun',yuz(F[2])+'% / '+yuz(F[4])+'%']].map(x=>`<tr><td><b>${x[0]}</b><br><span class="not">${x[1]}</span></td><td>${x[2]}</td></tr>`).join('');
- const h=SU?.hizli;
- $('hizli').innerHTML=h?`<div class="izg"><div><small>Bakiye (sanal $)</small><b class="${renk(h.bakiye-1000)}">${f2(h.bakiye)}</b></div><div><small>Islem / kazanan</small><b>${h.toplam} / ${h.kazanan}</b></div><div><small>Pozisyon</small><b>${h.poz?h.poz.yon:'yok'}</b></div></div>`:'<div class="not">Henuz kayit yok.</div>';
- $('hizliT').innerHTML=h?h.islemler.slice(0,10).map(x=>`<tr><td>${zmn(x.zaman)} ${x.yon}<br><span class="not">${x.neden}</span></td><td class="${renk(x.kar)}">${f2(x.kar)}</td></tr>`).join(''):'';
+ canliDemo();
  const k=kasa,p=k.poz;
  $('ozet').innerHTML=`<div class="izg"><div><small>Bakiye (sanal)</small><b>${f2(k.bakiye)}</b></div><div><small>Islem / kazanan</small><b>${k.toplam} / ${k.kazanan}</b></div><div><small>Pozisyon</small><b>${p?p.yon:'yok'}</b></div></div>`;
  $('islem').innerHTML=k.islemler.map(x=>`<tr><td>${x.zaman} ${x.yon}<br><span class="not">${x.neden}</span></td><td class="${renk(x.kar)}">${f2(x.kar)}</td></tr>`).join('');
