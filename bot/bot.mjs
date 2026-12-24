@@ -181,7 +181,7 @@ const mumlar = {BTC: kisa(m)};
 for (const c of ['ETH', 'SOL']) {
   try { mumlar[c] = kisa((await veri(c, 500)).m); } catch (e) { console.log(e.message); }
 }
-writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, hizli, dakika: dk, mumlar}));
+writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, hizli, dakika: dk, mumlar, raporTamam: eski?.raporTamam}));
 const csv = CIKTI + '/kayit.csv';
 if (!existsSync(csv)) writeFileSync(csv, 'zaman_utc,kaynak,fiyat,p_long,p_short,sinyal,pozisyon,bakiye\n');
 appendFileSync(csv, [new Date(simdi * 1000).toISOString(), kaynak, fiyat, q.long.toFixed(4), q.short.toFixed(4), sinyal, kasa.poz?.yon ?? '', kasa.bakiye.toFixed(2)].join(',') + '\n');

@@ -8,6 +8,7 @@ on:
     paths: ['bot/**', '.github/workflows/sinyal.yml']
 permissions:
   contents: write
+  issues: write
 concurrency:
   group: sinyal
 jobs:
@@ -30,6 +31,7 @@ jobs:
             git -C ../kayit rm -rfq .
           fi
       - run: node bot/bot.mjs ../kayit
+      - run: node bot/rapor.mjs ../kayit
       - name: Kaydet
         run: |
           cd ../kayit
@@ -38,3 +40,10 @@ jobs:
           git add -A
           git commit -qm "sinyal kaydi"
           git push origin veri
+      - name: Raporu gonder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f ../rapor_yeni.md ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "24 saatlik demo raporu" --body-file ../rapor_yeni.md
+          fi
