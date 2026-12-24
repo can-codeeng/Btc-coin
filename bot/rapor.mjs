@@ -8,7 +8,7 @@ const h = d.anlik?.BTC;
 if (!h || d.raporTamam || simdi < h.bas + 86400) process.exit(0);
 const tr = t => new Date(t * 1000).toLocaleString('tr-TR', {timeZone: 'Europe/Istanbul'});
 const para = x => x.toFixed(2) + ' $';
-const csv = DIZIN + '/hizli.csv';
+const csv = DIZIN + '/islemler.csv';
 const isl = existsSync(csv) ? readFileSync(csv, 'utf8').trim().split('\n').filter(Boolean).map(s => {
   const [z, yon, giris, cikis, kar, bakiye, neden, coin] = s.split(',');
   return {z: Date.parse(z) / 1000, yon, giris: +giris, cikis: +cikis, kar: +kar, bakiye: +bakiye, neden, coin};
@@ -23,9 +23,9 @@ const metin = `@can-codeeng 24 saatlik SANAL demo raporu. Gercek para yok.
 
 Donem: ${tr(h.bas)} - ${tr(simdi)} (Istanbul)
 
-## Anlik demo (1 dakikalik kurallar)
-- Baslangic: 1000.00 $
-- Bakiye (kapanan islemler): **${para(bakiye)}** (${para(bakiye - 1000)})
+## Anlik demo (1 dakikalik, sik islem yapan kurallar)
+- Baslangic: 3000.00 $ (coin basina 1000 $)
+- Bakiye (kapanan islemler): **${para(bakiye)}** (${para(bakiye - 3000)})
 - Coin bazinda en buyuk dusus: ${hesaplar.map(([c, x]) => `${c} %${(x.dd * 100).toFixed(1)}`).join(', ')}
 - Odenen komisyon: ${para(komisyon)}
 - Komisyon olmasa kar/zarar toplami yaklasik: ${para(topla(isl.map(x => x.kar)) + komisyon)}

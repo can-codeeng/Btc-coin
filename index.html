@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 2px;bord
 <header><div><b>NEXUS</b><small id="durum">baglaniyor...</small></div><div><div id="fiyat">--</div><div id="degisim"></div></div></header>
 
 <div class="sira" id="coin" style="margin:10px 0 0"><button data-c="BTC" class="on">BTC</button><button data-c="ETH">ETH</button><button data-c="SOL">SOL</button></div>
-<section><h2>CANLI DEMO: BTC / ETH / SOL (SANAL)</h2><div id="hizli"></div><table id="hizliC"></table><h2 style="margin-top:14px">ALIS / SATIS</h2><table id="hizliT"></table><div class="not" id="hizliZ"></div><div class="not y">Bu kurallar 2 yillik BTC testinde komisyonla bakiyenin neredeyse tamamini kaybetti. Yalnizca izlemek icin.</div></section>
+<section><h2>CANLI DEMO: BTC / ETH / SOL (SANAL)</h2><div id="hizli"></div><table id="hizliC"></table><h2 style="margin-top:14px">ALIS / SATIS</h2><table id="hizliT"></table><div class="not" id="hizliZ"></div><div class="not y">Sik islem yapar; her al-satta komisyon yaklasik 2 $. Daha seyrek halinin 2 yillik BTC testi bile bakiyenin neredeyse tamamini kaybetti. Yalnizca izlemek icin.</div></section>
 <section>
 <div class="sira" id="tf"><button data-tf="60">1 dk</button><button data-tf="600">10 dk</button><button data-tf="1800">30 dk</button><button data-tf="3600" class="on">1 saat</button><button id="eksi">−</button><button id="arti">+</button></div>
 <div class="sira" id="arac"><button data-m="kay" class="on">Kaydir</button><button data-m="trend">Trend cizgisi</button><button data-m="yatay">Yatay cizgi</button><button id="geri">Geri al</button><button id="sil">Temizle</button></div>
@@ -65,6 +65,7 @@ function ozellik(m){
   ort(art,14)/ort(mut,14),atr,atr/ort(tr,720),v[n-1]/ort(v,168)];
 }
 function olasilik(M,F){let s=M.b;for(const t of M.t){let k=0;while(t[k].length>1)k=F[t[k][0]]<=t[k][1]?t[k][2]:t[k][3];s+=t[k][0]}return 1/(1+Math.exp(-s))}
+
 
 
 
@@ -214,7 +215,7 @@ function canliDemo(){
   if(p)islemler.push({c,zaman:p.zaman,yon:p.yon,giris:p.giris});
   islemler.push(...h.islemler.map(x=>({c,...x})));
  }
- $('hizli').innerHTML=`<div class="izg">${kutu('Ana para','1000.00 $')}${kutu('Toplam deger',f2(toplam)+' $',renk(toplam-1000))}${kutu('Kar / zarar',(toplam>1000?'+':'')+f2(toplam-1000)+' $',renk(toplam-1000))}</div>`;
+ $('hizli').innerHTML=`<div class="izg">${kutu('Ana para','3000.00 $')}${kutu('Toplam deger',f2(toplam)+' $',renk(toplam-3000))}${kutu('Kar / zarar',(toplam>3000?'+':'')+f2(toplam-3000)+' $',renk(toplam-3000))}</div>`;
  $('hizliC').innerHTML=satirlar;
  $('hizliT').innerHTML=islemler.sort((a,b)=>b.zaman-a.zaman).slice(0,20).map(x=>{const al=x.yon==='LONG',kapali=x.cikis!==undefined;
   return `<tr><td>${zmn(x.zaman)} <b>${x.c}</b> ${x.yon}<br><span class="not">${al?'AL':'SAT'} ${para(x.giris)}${kapali?` &rarr; ${al?'SAT':'AL'} ${para(x.cikis)} | ${x.neden}`:''}</span></td><td class="${kapali?renk(x.kar):'y'}">${kapali?(x.kar>0?'+':'')+f2(x.kar)+' $':'ACIK'}</td></tr>`}).join('');

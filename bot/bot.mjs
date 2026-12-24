@@ -139,7 +139,7 @@ function oylar(m) {
 }
 function hizliIsle(h, m, coin) {
   const kapali = m.filter(x => x.t + 60 <= Math.floor(Date.now() / 1000));
-  if (!h.sonT) { h.sonT = kapali.at(-1).t; return; }           // ilk calisma: bundan sonrasi islenir
+  if (!h.sonT) { h.sonT = kapali.at(-4).t; }                     // ilk calisma: hemen baslasin
   if (kapali[0].t > h.sonT + 120) { h.poz = null; h.bekleyen = null; h.sonT = kapali[0].t; } // veri boslugu
   const kapat = (f, neden, z) => {
     const p = h.poz, y = p.yon === 'LONG' ? 1 : -1;
@@ -147,8 +147,8 @@ function hizliIsle(h, m, coin) {
     h.bakiye += kar; h.toplam++; if (kar > 0) h.kazanan++;
     h.tepe = Math.max(h.tepe, h.bakiye); h.dd = Math.max(h.dd, 1 - h.bakiye / h.tepe);
     h.islemler.unshift({zaman: z, acilis: p.zaman, yon: p.yon, giris: p.giris, cikis: f, kar, neden});
-    h.islemler.length = Math.min(h.islemler.length, 50);
-    appendFileSync(CIKTI + '/hizli.csv', [new Date(z * 1000).toISOString(), p.yon, p.giris, f, kar.toFixed(2), h.bakiye.toFixed(2), neden, coin].join(',') + '\n');
+    h.islemler.length = Math.min(h.islemler.length, 100);
+    appendFileSync(CIKTI + '/islemler.csv', [new Date(z * 1000).toISOString(), p.yon, p.giris, f, kar.toFixed(2), h.bakiye.toFixed(2), neden, coin].join(',') + '\n');
     h.poz = null;
   };
   kapali.forEach((k, i) => {
@@ -164,16 +164,14 @@ function hizliIsle(h, m, coin) {
     }
     const q = oylar(kapali.slice(i - 198, i + 1));
     if (h.poz) { if (h.poz.yon === 'LONG' ? q.puan < 0 : q.puan > 0) h.bekleyen = 'KAPAT'; }
-    else if (q.uygun && Math.abs(q.puan) >= 2) h.bekleyen = q.puan > 0 ? 'LONG' : 'SHORT';
+    else if (q.puan) h.bekleyen = q.puan > 0 ? 'LONG' : 'SHORT';
     h.sonT = k.t;
   });
 }
-// Ana para uc coine esit bolunur.
-const COINLER = ['BTC', 'ETH', 'SOL'], PAY = BASLANGIC / COINLER.length;
+// Her coine ayri 1000 $ sanal ana para.
+const COINLER = ['BTC', 'ETH', 'SOL'], PAY = BASLANGIC;
 const yeniHesap = () => ({bakiye: PAY, poz: null, bekleyen: null, islemler: [], toplam: 0, kazanan: 0, tepe: PAY, dd: 0, bas: simdi, sonT: 0});
-const anlik = eski?.anlik ?? {};
-// Onceki tek BTC hesabindan gecis (kapanmis islem yokken).
-if (!anlik.BTC && eski?.hizli && !eski.hizli.toplam) anlik.BTC = {...eski.hizli, bakiye: PAY, tepe: PAY};
+const anlik = eski?.surum === 3 ? eski.anlik : {};
 const dks = eski?.dks ?? {BTC: eski?.dakika ?? []};
 for (const c of COINLER) {
   anlik[c] ??= yeniHesap();
@@ -191,7 +189,7 @@ const mumlar = {BTC: kisa(m)};
 for (const c of ['ETH', 'SOL']) {
   try { mumlar[c] = kisa((await veri(c, 500)).m); } catch (e) { console.log(e.message); }
 }
-writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, sinyal, kasa, anlik, dks, mumlar, raporTamam: eski?.raporTamam}));
+writeFileSync(yol, JSON.stringify({guncelleme: simdi, kaynak, fiyat, sonMum: sonMumT, ...q, F, surum: 3, sinyal, kasa, anlik, dks, mumlar, raporTamam: eski?.surum === 3 ? eski.raporTamam : undefined}));
 const csv = CIKTI + '/kayit.csv';
 if (!existsSync(csv)) writeFileSync(csv, 'zaman_utc,kaynak,fiyat,p_long,p_short,sinyal,pozisyon,bakiye\n');
 appendFileSync(csv, [new Date(simdi * 1000).toISOString(), kaynak, fiyat, q.long.toFixed(4), q.short.toFixed(4), sinyal, kasa.poz?.yon ?? '', kasa.bakiye.toFixed(2)].join(',') + '\n');
